@@ -10,10 +10,10 @@
 body{background:#a50000;color:white;font-family:Arial;margin:0;padding:24px}
 h1{text-align:center;color:#ffdf00}
 main{max-width:480px;margin:auto}
-input,button{width:100%;padding:15px;margin:8px 0;border:0;border-radius:12px;font-size:16px}
+input,button,select{width:100%;padding:15px;margin:8px 0;border:0;border-radius:12px;font-size:16px}
 button{background:#ffdf00;color:#171717;font-weight:bold}
 section{background:#780000;padding:20px;border-radius:18px}
-[hidden]{display:none!important}
+nav{display:grid;grid-template-columns:1fr 1fr;gap:8px}article{background:#590000;padding:12px;margin:10px 0;border-radius:12px;overflow-wrap:anywhere}label{display:block;margin-top:8px}[hidden]{display:none!important}
 </style>
 </head>
 <body>
@@ -31,7 +31,7 @@ section{background:#780000;padding:20px;border-radius:18px}
 <p id="vehicles"></p>
 <p id="reservations"></p>
 <p id="customers"></p>
-<button id="logout">ODJAVA</button>
+<nav id="menu"></nav><div id="work"></div><button id="logout">ODJAVA</button>
 </section>
 <p id="status" role="status"></p>
 </main>
@@ -55,6 +55,7 @@ async function load(){
  }
  el('login').hidden=true;
  el('dashboard').hidden=false;
+ setup();
  el('role').textContent=staff.role==='owner'?'Lastnik':'Zaposleni';
  for(const [table,label] of [
  ['vehicles','Vozila'],
@@ -84,6 +85,19 @@ el('logout').onclick=async()=>{
  const {error}=await db.auth.signOut();
  if(!error)location.reload();
 };
+const defs={vehicles:['Vozila',[['brand','Znamka'],['model','Model'],['registration','Registracija'],['daily_price','Cena na dan (€)','number'],['image_url','URL fotografije','url'],['notes','Opombe']]],customers:['Stranke',[['full_name','Ime in priimek'],['phone','Telefon','tel'],['notes','Opombe']]],reservations:['Rezervacije',[['vehicle_id','Vozilo','vehicles'],['customer_id','Stranka','customers'],['pickup_at','Prevzem','datetime-local'],['return_at','Vračilo','datetime-local'],['price','Cena (€)','number'],['notes','Opombe']]]};
+function node(tag,text,parent){const n=document.createElement(tag);n.textContent=text;parent.append(n);return n;}
+function setup(){el('menu').replaceChildren();for(const [k,l] of [...Object.entries(defs).map(([k,v])=>[k,v[0]]),['calendar','Koledar'],['today','Današnja vračila'],['history','Zgodovina']])node('button',l,el('menu')).onclick=()=>panel(k);}
+let generation=0;
+async function panel(key,edit=null){const token=++generation,w=el('work');w.replaceChildren();node('p','Nalaganje...',w);
+try{const keys=Object.keys(defs),rs=await Promise.all(keys.map(k=>db.from(k).select('*')));for(const r of rs)if(r.error)throw r.error;if(token!==generation)return;const data=Object.fromEntries(keys.map((k,i)=>[k,rs[i].data]));const vn=v=>v?[v.brand,v.model,v.registration].join(' '):'Neznano vozilo';const name=id=>vn(data.vehicles.find(v=>v.id===id));w.replaceChildren();const msg=node('p','',w);
+if(defs[key]){const [label,fields]=defs[key];node('h2',label,w);const f=node('form','',w),inputs={};for(const [k,l,t='text'] of fields){const lab=node('label',l,f),sel=!!data[t],i=node(sel?'select':'input','',lab);inputs[k]=i;if(sel){node('option','Izberite',i).value='';for(const v of data[t])node('option',t==='vehicles'?vn(v):v.full_name,i).value=v.id;}else{i.type=t;if(t==='number'){i.min='0';i.step='0.01';}}i.required=!['notes','image_url','phone'].includes(k);if(edit&&edit[k]!=null){let v=edit[k];if(t==='datetime-local'){const d=new Date(v);v=new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,16);}i.value=v;}}
+const save=node('button',edit?'SHRANI':'DODAJ',f);f.onsubmit=async e=>{e.preventDefault();save.disabled=true;try{const row={};for(const [k,,t] of fields){const v=inputs[k].value.trim();row[k]=t==='number'?Number(v):t==='datetime-local'?new Date(v).toISOString():v||null;}if(key==='reservations'){if(row.return_at<=row.pickup_at)throw Error('Neveljaven termin.');const q=await db.from(key).select('id').eq('vehicle_id',row.vehicle_id).lt('pickup_at',row.return_at).gt('return_at',row.pickup_at);if(q.error)throw q.error;if(q.data.some(r=>r.id!==edit?.id))throw Error('Vozilo je zasedeno.');}const q=edit?await db.from(key).update(row).eq('id',edit.id).select('id').single():await db.from(key).insert(row).select('id').single();if(q.error)throw q.error;await load();await panel(key);}catch(e){msg.textContent='Napaka: '+e.message;}finally{save.disabled=false;}};if(edit){const b=node('button','Prekliči',f);b.type='button';b.onclick=()=>panel(key);}}
+const now=new Date(),day=d=>new Date(d).toLocaleDateString('sl-SI');
+if(key==='calendar'){node('h2','Razpoložljivost vozil',w);const d=node('input','',w);d.type='date';d.value=new Date(now.getTime()-now.getTimezoneOffset()*60000).toISOString().slice(0,10);const list=node('div','',w);function render(){list.replaceChildren();const a=new Date(d.value+'T00:00'),b=new Date(a);b.setDate(b.getDate()+1);for(const v of data.vehicles)node('article',vn(v)+' — '+(data.reservations.some(r=>r.vehicle_id===v.id&&new Date(r.pickup_at)<b&&new Date(r.return_at)>a)?'ZASEDENO':'PROSTO'),list);}d.onchange=render;render();return;}
+if(!defs[key])node('h2',key==='today'?'Današnja vračila':'Zgodovina',w);
+const rows=data[key]||data.reservations.filter(r=>key==='today'?day(r.return_at)===day(now):new Date(r.return_at)<now);if(!rows.length)node('p','Ni zapisov.',w);for(const r of rows){const a=node('article','',w);if(key==='vehicles'){node('strong',vn(r),a);node('p',r.daily_price+' €/dan',a);if(r.image_url&&r.image_url.startsWith('https://')){const im=node('img','',a);im.src=r.image_url;im.style.maxWidth='100%';im.referrerPolicy='no-referrer';}}else if(key==='customers'){node('strong',r.full_name,a);node('p',r.phone||'',a);}else{node('strong',name(r.vehicle_id),a);node('p',data.customers.find(c=>c.id===r.customer_id)?.full_name||'',a);node('p',new Date(r.pickup_at).toLocaleString('sl-SI')+' – '+new Date(r.return_at).toLocaleString('sl-SI'),a);node('p',r.price+' €',a);}if(r.notes)node('p',r.notes,a);if(defs[key])node('button','UREDI',a).onclick=()=>panel(key,r);}
+}catch(e){if(token===generation)w.textContent='Napaka: '+e.message;}}
 load();
 </script>
 </body>
