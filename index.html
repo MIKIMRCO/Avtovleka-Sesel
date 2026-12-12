@@ -1,1 +1,90 @@
+<!DOCTYPE html>
+<html lang="sl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>AVTOVLEKA SEŠEL</title>
+<style>
+*{box-sizing:border-box}
+body{background:#a50000;color:white;font-family:Arial;margin:0;padding:24px}
+h1{text-align:center;color:#ffdf00}
+main{max-width:480px;margin:auto}
+input,button{width:100%;padding:15px;margin:8px 0;border:0;border-radius:12px;font-size:16px}
+button{background:#ffdf00;color:#171717;font-weight:bold}
+section{background:#780000;padding:20px;border-radius:18px}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+<h1>AVTOVLEKA SEŠEL</h1>
+<section id="login">
+<h2>Prijava</h2>
+<input id="email" type="email" placeholder="E-pošta" autocomplete="username">
+<input id="password" type="password" placeholder="Geslo" autocomplete="current-password">
+<button id="signin">PRIJAVA</button>
+</section>
+<section id="dashboard" hidden>
+<h2>Nadzorna plošča</h2>
+<p id="role"></p>
+<p id="vehicles"></p>
+<p id="reservations"></p>
+<p id="customers"></p>
+<button id="logout">ODJAVA</button>
+</section>
+<p id="status" role="status"></p>
+</main>
+<script type="module">
+import {createClient} from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
 
+const db=createClient(
+'https://pqtgabbwcaxvpwrzgkuy.supabase.co',
+'sb_publishable_IYLzUeOIX723hHjRAv4UJQ_Va6DABJ5'
+);
+const el=id=>document.getElementById(id);
+async function load(){
+ const {data:{user}}=await db.auth.getUser();
+ if(!user)return;
+ const {data:staff,error}=await db.from('staff')
+ .select('role').eq('user_id',user.id).single();
+ if(error||!staff){
+ await db.auth.signOut();
+ el('status').textContent='Dostop ni dovoljen.';
+ return;
+ }
+ el('login').hidden=true;
+ el('dashboard').hidden=false;
+ el('role').textContent=staff.role==='owner'?'Lastnik':'Zaposleni';
+ for(const [table,label] of [
+ ['vehicles','Vozila'],
+ ['reservations','Rezervacije'],
+ ['customers','Stranke']
+ ]){
+ const {count,error}=await db.from(table)
+ .select('*',{count:'exact',head:true});
+ el(table).textContent=label+': '+(error?'Napaka':count);
+ }
+}
+el('signin').onclick=async()=>{
+ el('status').textContent='Prijava...';
+ const {error}=await db.auth.signInWithPassword({
+ email:el('email').value.trim(),
+ password:el('password').value
+ });
+ el('password').value='';
+ if(error){
+ el('status').textContent='Prijava ni uspela.';
+ return;
+ }
+ el('status').textContent='';
+ await load();
+};
+el('logout').onclick=async()=>{
+ const {error}=await db.auth.signOut();
+ if(!error)location.reload();
+};
+load();
+</script>
+</body>
+</html>
